@@ -1,84 +1,93 @@
-# ThePress Bot Ultimate Architecture Map
+# ThePress Bot Ultimate - Ամբողջական Քարտեզ (Complete Architecture Map)
 
-This document provides a comprehensive map of the bot's codebase, making it easier to navigate and apply changes. It outlines the directory structure, key files, their functions, and the database schema.
+Այս փաստաթուղթը պարունակում է բոտի ամբողջական կոդի կառուցվածքը, ֆայլերի նշանակությունը և տվյալների բազայի (DB) սխեման:
 
-## Directory Structure
+## 1. Թղթապանակների և Ֆայլերի Կառուցվածք (Directory Structure)
 
-*   **`cmd/bot/`**: Contains the application entry point.
-*   **`internal/config/`**: Handles application settings.
-*   **`internal/domain/`**: Defines the core entities (models) and contracts (interfaces).
-*   **`internal/infra/`**: Contains concrete implementations (database, external APIs, scrapers).
-*   **`internal/usecase/`**: Implements the core business logic.
+Բոտը կառուցված է **Clean Architecture** (Մաքուր Ճարտարապետություն) սկզբունքներով:
 
-## Key Files and Functions
+### `cmd/bot/` - Գլխավոր Մուտքի Կետ
+*   **`main.go`**: Այստեղից է միանում բոտը: Պարունակում է `BotRunner` կառույցը, որն աշխատեցնում է ֆոնային պրոցեսները (Scraping, AI processing, Publishing) միաժամանակ (concurrently):
 
-### 1. `cmd/bot/main.go`
-This is the starting point of the application. It initializes the database, loads the configuration, sets up dependencies, and starts the background loops.
+### `internal/config/` - Կարգավորումներ
+*   **`config.go`**: Կառավարում է բոտի կարգավորումները: Կարդում և պահպանում է դրանք տվյալների բազայի `app_settings` աղյուսակում:
 
-*   **`main()`**: Initializes the database, dependencies, server, and starts the bot runner.
-*   **`BotRunner.Start()`**: Starts the background scraping and publishing loops (`runScrapeLoop`, `runPublishLoop`).
-*   **`BotRunner.Stop()`**: Stops the background loops.
-*   **`runScrapeLoop(ctx)`**: Periodically executes `ArticleUseCase.ExecuteScrapeCycle()`.
-*   **`runPublishLoop(ctx)`**: Periodically executes `ArticleUseCase.ExecutePublishCycle()`.
+### `internal/domain/` - Հիմնական Մոդելներ և Ինտերֆեյսներ
+*   **`models/article.go`**: `Article` (Հոդված) ստրուկտուրան (struct), որը համապատասխանում է DB-ի `articles` աղյուսակին:
+*   **`models/feed.go`**: `Feed` (Աղբյուր/RSS) ստրուկտուրան, որը համապատասխանում է DB-ի `rss_topics` աղյուսակին:
+*   **`repository/interfaces.go`**: Տվյալների բազայի հետ աշխատելու համար նախատեսված ինտերֆեյսները (`ArticleRepository`, `FeedRepository`):
+*   **`services/interfaces.go`, `ai_interface.go`**: Արտաքին սերվիսների (Scraper, Publisher, AI, Linker) ինտերֆեյսները:
 
-### 2. `internal/config/config.go`
-Manages application settings, which are primarily stored in the SQLite database but can fall back to JSON.
+### `internal/usecase/` - Բիզնես Տրամաբանություն
+*   **`article_usecase.go`**: Ամենակարևոր ֆայլերից մեկը: Պարունակում է հիմնական ցիկլերը.
+    *   `ExecuteScrapeCycle()`: Քաշում է նոր հոդվածները RSS-ներից:
+    *   `ExecuteAICycle()`: Թարգմանում և վերագրում է (rewrite) հոդվածները արհեստական բանականության (AI) միջոցով:
+    *   `ExecutePublishCycle()`: Տեղադրում է պատրաստի հոդվածները WordPress-ում:
 
-*   **`Load()`**: Loads settings from the database into memory.
-*   **`Save()`**: Saves the current in-memory settings back to the database.
-*   **`Get()`**: Returns the current configuration object.
+### `internal/infra/` - Ենթակառուցվածք (Արտաքին կապեր և DB)
+*   **`api/server.go`**: Fiber վեբ-սերվեր, որն ապահովում է բոտի կառավարման վահանակը (dashboard) և REST API-ն: Պարունակում է նաև `/ws/logs` WebSocket-ը իրական ժամանակում լոգեր ուղարկելու համար:
+*   **`database/sqlite.go`**: Միանում է SQLite բազային (`bot_ultimate.db`): Այստեղ են գրված աղյուսակների ստեղծման (`CREATE TABLE`) հրամանները:
+*   **`repository/sqlite_article_repo.go`**: `ArticleRepository` ինտերֆեյսի իրականացումն է: SQL հարցումներն են՝ հոդվածները բազայում պահելու, թարմացնելու, կարդալու համար:
+*   **`scraper/`**: Հոդվածներ քաշելու լոգիկան է:
+    *   `universal.go`, `wrapper.go`: Օգտագործում են `go-rod` (Headless բրաուզեր) կայքերից ինֆորմացիա քաշելու համար:
+    *   `client.go`, `stealth.go`: Stealth ռեժիմ՝ արգելափակումներից (Cloudflare) խուսափելու համար:
+    *   `rss.go`: RSS լինքեր կարդալու համար:
+*   **`ai/`**: Արհեստական բանականության հետ կապը:
+    *   `nvidia.go`: Nvidia NIM-ի API-ի հետ աշխատանքը:
+    *   `modelslab.go`: ModelsLab API-ի հետ աշխատանքը (հիմնականում նկարների մշակման համար):
+    *   `factory.go`: Որոշում է, թե որ AI պրովայդերին օգտագործել:
+*   **`publisher/`**: Տեղադրման լոգիկան:
+    *   `wordpress.go`: WordPress REST API-ի հետ կապը: Ստեղծում է post-եր, բեռնում է նկարներ (media):
+    *   `linker.go`: Ներքին լինքեր (internal links) է ավելացնում հոդվածի վերջում (SEO-ի համար):
+*   **`utils/`**: Օժանդակ ֆունկցիաներ:
+    *   `logger.go`: Լոգերի համակարգ և WebSocket event-ների ուղարկում (`BroadcastLog`, `BroadcastEvent`):
+    *   `sanitizer.go`: HTML-ը մաքրելու համար (բացառում է վիրուսային/XSS կոդերը):
+    *   `downloader.go`: Նկարներ և ֆայլեր ինտերնետից քաշելու համար:
 
-### 3. `internal/domain/models/`
-Defines the core data structures used throughout the application.
+---
 
-*   **`article.go`**: Defines the `Article` struct (SourceURL, Title, Content, RewrittenContent, Status, PublishDate, slug, tags, meta description, etc.).
+## 2. Տվյալների Բազա (Database Schema)
 
-### 4. `internal/usecase/article_usecase.go`
-Contains the central business logic orchestrating the scraping, rewriting, and publishing processes.
+Բոտն օգտագործում է **SQLite** (`bot_ultimate.db` ֆայլը): Հիմնական աղյուսակները (Tables) հետևյալն են.
 
-*   **`ArticleUseCase.ExecuteScrapeCycle()`**: Iterates through configured RSS topics, triggers the scraper, and saves new articles to the database with a "pending" status.
-*   **`ArticleUseCase.ExecutePublishCycle()`**: Finds pending articles, triggers the AI to rewrite the content, and then triggers the publisher to post to WordPress. Updates the article status to "published".
+### `app_settings` (Կարգավորումներ)
+Պարունակում է բոտի գլոբալ պարամետրերը: Միշտ ունի միայն 1 տող (id = 1):
+*   `wp_url`, `wp_username`, `wp_app_password` - WordPress-ի մուտքային տվյալներ:
+*   `ai_tool` - Ընտրված AI գործիքը (օրինակ՝ "nvidia"):
+*   `nvidia_api_key`, `modelslab_api_key` - API բանալիներ:
+*   `run_interval_minutes`, `publish_interval_minutes` - Ֆոնային պրոցեսների հաճախականությունը (րոպեներով):
+*   `system_prompt_nvidia`, `system_prompt_modelslab` - AI-ին տրվող հրահանգները (prompts):
 
-### 5. `internal/infra/database/sqlite.go` (and related files)
-Handles the SQLite database connection and schema.
+### `rss_topics` (Աղբյուրներ)
+Ցուցակ, թե որ RSS լինքերից պետք է բոտը ինֆորմացիա քաշի:
+*   `id` - Հերթական համար:
+*   `name` - Աղբյուրի անվանումը:
+*   `rss_url` - RSS ֆիդի հասցեն (օրինակ՝ `https://example.com/feed`):
+*   `wp_category_id` - Որ կատեգորիայում (WordPress-ում) պետք է տեղադրվեն այս աղբյուրի հոդվածները:
 
-*   **`NewSQLiteDB(path)`**: Opens a connection to the SQLite database.
+### `articles` (Հոդվածներ)
+Այստեղ պահվում են քաշված, մշակված և տեղադրված բոլոր հոդվածները:
+*   `id` - Ներքին համար (Primary Key):
+*   `source_url` - Հոդվածի բնօրինակ լինքը (UNIQUE, որպեսզի կրկնակի չքաշի):
+*   `title` - Բնօրինակ վերնագիրը:
+*   `content` - Բնօրինակ տեքստը:
+*   `rewritten_content` - AI-ի կողմից վերամշակված (թարգմանված) տեքստը:
+*   `status` - Հոդվածի կարգավիճակը: Կարող է լինել՝
+    *   `pending` (քաշված է, սպասում է AI մշակման)
+    *   `rewritten` (մշակված է, սպասում է տեղադրման)
+    *   `published` (հաջողությամբ տեղադրված է WP-ում)
+    *   `failed` (ինչ-որ սխալ է եղել)
+*   `image_url`, `image_alt` - Գլխավոր նկարի լինքը և նկարագրությունը (SEO Alt text):
+*   `meta_description`, `focus_keywords`, `slug`, `tags` - SEO տվյալներ, որոնք գեներացրել է AI-ը:
+*   `retry_count`, `next_retry_at` - Սխալի դեպքում կրկին փորձելու տվյալներ:
 
-### 6. `internal/infra/` (Subdirectories)
-Contains the implementations for external interactions.
+---
 
-*   **`api/`**: Web server logic and HTTP handlers for the bot's dashboard/control panel.
-*   **`repository/`**: SQL implementations for saving/retrieving articles and settings from the database.
-*   **`scraper/`**: Logic for fetching XML from RSS feeds and parsing it.
-*   **`publisher/`**: Logic for authenticating and interacting with the WordPress REST API to create posts.
-*   **`ai/`**: Implementations for communicating with AI providers (like Nvidia or ModelsLab) to rewrite the article text.
+## 3. Հիմնական Գործընթացի Քայլերը (Bot Workflow)
 
-## Database Schema (SQLite)
-
-The bot uses an SQLite database (typically `bot_ultimate.db`) with the following key tables:
-
-1.  **`app_settings`**:
-    *   Stores global bot configuration.
-    *   Examples: Run intervals, WordPress credentials (URL, username, app password), AI API keys, and prompts used for rewriting.
-2.  **`rss_topics`**:
-    *   Stores the list of RSS feeds to scrape.
-    *   Links each feed URL to a specific WordPress Category ID.
-3.  **`articles`**:
-    *   Stores all scraped and processed articles.
-    *   Key columns:
-        *   `source_url` (Primary identifier to avoid duplicates)
-        *   `title` (Original title)
-        *   `content` (Original content)
-        *   `rewritten_content` (Content generated by AI)
-        *   `status` (e.g., "pending", "published", "failed")
-        *   `publish_date`
-        *   SEO metadata (`slug`, `tags`, `meta_description`)
-        *   `wp_post_id` (ID of the created post in WordPress)
-
-## How to Make Changes
-
-*   **Adding a new configuration option**: Update `internal/config/config.go`, the `app_settings` table schema (if adding a new column), and potentially the `internal/infra/api` handlers to allow changing it via the dashboard.
-*   **Modifying the scraping logic**: Look at `internal/infra/scraper/`.
-*   **Changing how articles are rewritten**: Update the AI integration in `internal/infra/ai/` and the prompt logic in `internal/usecase/article_usecase.go`.
-*   **Changing WordPress publishing**: Modify the code in `internal/infra/publisher/`.
-*   **Adding a new background task**: Add a new loop function in `cmd/bot/main.go` inside the `BotRunner` and a corresponding method in the relevant use case.
+1. **Scraping Loop (`runScrapeLoop`)**:
+   Կարդում է բոլոր `rss_topics`-ները, մտնում է `rss_url`-ներով, գտնում է նոր հոդվածների լինքերը, քաշում է տեքստն ու նկարը (`scraper` պանակի կոդերով) և պահում է DB-ում `status="pending"` կարգավիճակով:
+2. **AI Processing Loop (`runAILoop`)**:
+   Վերցնում է `pending` կարգավիճակով հոդվածները: Ուղարկում է տեքստը Nvidia կամ ModelsLab AI-ին թարգմանելու և SEO տվյալներ ստեղծելու համար: Հաջողության դեպքում դնում է `status="rewritten"`:
+3. **Publishing Loop (`runPublishLoop`)**:
+   Վերցնում է `rewritten` կարգավիճակով հոդվածները: `InternalLinker`-ը ավելացնում է նախկինում հրապարակված հոդվածների լինքեր: Ապա `WPClient`-ը նկարը բեռնում է WordPress-ի Media Library, ստեղծում է նոր Post և DB-ում դնում է `status="published"`:
